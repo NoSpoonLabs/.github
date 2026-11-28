@@ -2,8 +2,8 @@
 
 Shared files: the three workflows that call the reusable workflows of this repository (from `sync/workflows/`).
 Removed files: paths no repository may hold (`REMOVE`). Without `--apply` it only lists the repositories that differ.
-With `--apply` it opens one pull request per such repository, from the branch `org-file-sync`; when that pull request
-is still open, it rebuilds the branch on the current default branch and updates the pull request.
+With `--apply` it opens one pull request per such repository, from the branch `org-file-sync`; while that pull request
+is open, it compares the branch instead and adds a commit there, so other commits on the branch stay.
 
 Needs `gh`, signed in with write access to the repositories and the `workflow` scope.
 
@@ -103,9 +103,9 @@ def body_for(repo, wanted):
               "different from the shared state\n")
 
 
-def commit_on_base(repo, base, wanted):
-    """One commit on top of the default branch with the wanted changes; returns its sha."""
-    head = gh([f"repos/{ORG}/{repo}/git/ref/heads/{base}"])["object"]["sha"]
+def commit_on(repo, ref, wanted):
+    """One commit on top of the branch `ref` with the wanted changes; returns its sha."""
+    head = gh([f"repos/{ORG}/{repo}/git/ref/heads/{ref}"])["object"]["sha"]
     tree = gh([f"repos/{ORG}/{repo}/git/commits/{head}"])["tree"]["sha"]
     entries = [{"path": p, "mode": "100644", "type": "blob",
                 **({"sha": None} if c is None else {"content": c.decode("utf-8")})} for p, c in wanted.items()]
@@ -119,6 +119,7 @@ def point_branch(repo, sha):
     try:
         gh([f"repos/{ORG}/{repo}/git/refs", "-X", "POST"], {"ref": f"refs/heads/{BRANCH}", "sha": sha})
     except GhError:
+        # A branch left from an earlier sync whose pull request is closed: start it anew from the commit.
         gh([f"repos/{ORG}/{repo}/git/refs/heads/{BRANCH}", "-X", "PATCH"], {"sha": sha, "force": True})
 
 
@@ -141,22 +142,24 @@ def main():
     for name in names:
         base = by_name[name]["default_branch"]
         try:
-            wanted = differences(name, base)
             open_prs = gh([f"repos/{ORG}/{name}/pulls?state=open&head={ORG}:{BRANCH}"])
+            ref = BRANCH if open_prs else base
+            wanted = differences(name, ref)
             if not wanted:
-                note = f" (pull request still open: {open_prs[0]['html_url']})" if open_prs else ""
+                note = f" (pull request open: {open_prs[0]['html_url']})" if open_prs else ""
                 print(f"{name}: equal{note}")
                 continue
-            print(f"{name}: differs: {describe(wanted)}")
+            print(f"{name}: differs on {ref}: {describe(wanted)}")
             if not args.apply:
                 continue
-            point_branch(name, commit_on_base(name, base, wanted))
-            update = {"title": TITLE, "body": body_for(name, wanted)}
+            sha = commit_on(name, ref, wanted)
             if open_prs:
-                pr = gh([f"repos/{ORG}/{name}/pulls/{open_prs[0]['number']}", "-X", "PATCH"], update)
-                print(f"{name}: updated {pr['html_url']}")
+                gh([f"repos/{ORG}/{name}/git/refs/heads/{BRANCH}", "-X", "PATCH"], {"sha": sha, "force": False})
+                print(f"{name}: updated {open_prs[0]['html_url']} (check its description)")
             else:
-                pr = gh([f"repos/{ORG}/{name}/pulls", "-X", "POST"], {**update, "head": BRANCH, "base": base})
+                point_branch(name, sha)
+                pr = gh([f"repos/{ORG}/{name}/pulls", "-X", "POST"],
+                        {"title": TITLE, "body": body_for(name, wanted), "head": BRANCH, "base": base})
                 print(f"{name}: opened {pr['html_url']}")
         except GhError as e:
             failed = True

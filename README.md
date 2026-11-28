@@ -4,7 +4,8 @@ Shared files of the organisation's repositories: the issue and pull request temp
 
 ## Reusable workflows
 
-In `.github/workflows/`, each also runs on this repository's own pull requests:
+In `.github/workflows/`, each also runs on this repository's own pull requests; secret scan and Playbook status also
+run by hand (`workflow_dispatch`, the secret scan then covers the full history):
 
 - `add-to-project.yml`: adds a new pull request to the organisation's project (needs the secret `PROJECT_TOKEN`).
 - `secret-scan.yml`: gitleaks and a check for absolute local paths on the commits of a pull request.
@@ -16,7 +17,7 @@ In `.github/workflows/`, each also runs on this repository's own pull requests:
 request per repository that differs: the three workflows in `sync/workflows/`, which call the reusable workflows
 above. `REMOVE` in the script names the paths no repository holds (CODEOWNERS: no review request and email for every
 pull request), `SKIP` the paths a repository keeps on its own. While a pull request of the sync is open, the next run
-rebuilds it on the current default branch.
+adds a commit to its branch; other commits there stay.
 
 ```
 python sync/sync.py           # dry run: list what differs
