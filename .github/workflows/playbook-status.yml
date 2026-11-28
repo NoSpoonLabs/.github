@@ -1,9 +1,13 @@
-# Reusable: fails while the pull request holds a Playbook status file. Skipped for draft pull requests,
-# because the status file is correctly present while the work is in progress.
+# Reusable: fails while the pull request (or, in a manual run, the branch) holds a Playbook status file. Skipped for
+# draft pull requests, because the status file is correctly present while the work is in progress.
 name: Playbook status
 
 on:
   workflow_call:
+  # The pull requests and manual runs of this repository itself.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,7 +16,9 @@ jobs:
   status:
     name: Playbook status
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)
     steps:
       - uses: actions/checkout@v5
         with:
