@@ -4,6 +4,9 @@ name: Playbook status
 
 on:
   workflow_call:
+  # The pull requests of this repository itself.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
