@@ -1,14 +1,14 @@
 """Keeps the shared files of every repository in the organisation equal to the copies in this repository.
 
-Shared files: CODEOWNERS (from this repository's own `.github/CODEOWNERS`) and the three workflows that call the
-reusable workflows of this repository (from `sync/workflows/`). Without `--apply` it only lists the repositories whose
-files differ. With `--apply` it opens one pull request per such repository, from the branch `org-file-sync`; a
-repository that already has an open pull request from that branch is left alone.
+Shared files: the three workflows that call the reusable workflows of this repository (from `sync/workflows/`).
+Removed files: paths no repository may hold (`REMOVE`). Without `--apply` it only lists the repositories that differ.
+With `--apply` it opens one pull request per such repository, from the branch `org-file-sync`; when that pull request
+is still open, it rebuilds the branch on the current default branch and updates the pull request.
 
 Needs `gh`, signed in with write access to the repositories and the `workflow` scope.
 
     python sync/sync.py                  # dry run: list what differs
-    python sync/sync.py --apply          # open the pull requests
+    python sync/sync.py --apply          # open or update the pull requests
     python sync/sync.py --repo Konfetti  # only this repository (may repeat)
 """
 import argparse
@@ -20,16 +20,18 @@ from pathlib import Path
 
 ORG = "NoSpoonLabs"
 BRANCH = "org-file-sync"
-TITLE = "Shared workflows and CODEOWNERS from .github"
+TITLE = "Shared files from .github"
 ROOT = Path(__file__).resolve().parent.parent
 
 # Source in this repository -> path in every other repository.
 FILES = {
-    ".github/CODEOWNERS": ".github/CODEOWNERS",
     "sync/workflows/add-to-project.yml": ".github/workflows/add-to-project.yml",
     "sync/workflows/secret-scan.yml": ".github/workflows/secret-scan.yml",
     "sync/workflows/playbook-status.yml": ".github/workflows/playbook-status.yml",
 }
+
+# Paths no repository holds. CODEOWNERS requests a review, and with it sends an email, for every pull request.
+REMOVE = {".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"}
 
 # Paths a repository keeps on its own. HomeAssistant-Water-Reminder runs its secret scan inline (it also scans
 # pushes to main) under the check name its ruleset requires, so a second, shared scan would only duplicate it.
@@ -74,7 +76,7 @@ def remote(repo, path, ref):
 
 
 def differences(repo, ref):
-    """Target paths whose content differs from the source, with the wanted content."""
+    """Target paths that differ: path -> wanted content, or None for a path to remove."""
     wanted = {}
     for source, target in FILES.items():
         if target in SKIP.get(repo, set()):
@@ -82,36 +84,47 @@ def differences(repo, ref):
         content = local(source)
         if remote(repo, target, ref) != content:
             wanted[target] = content
+    for target in sorted(REMOVE):
+        if remote(repo, target, ref) is not None:
+            wanted[target] = None
     return wanted
 
 
-def open_pr(repo, base, wanted):
-    """Commits the wanted files on the sync branch (one commit) and opens the pull request; returns its URL."""
+def describe(wanted):
+    return ", ".join(f"remove {p}" if c is None else p for p, c in wanted.items())
+
+
+def body_for(repo, wanted):
+    lines = [f"  - Removes `{p}`" if c is None else f"  - Adds or updates `{p}`" for p, c in wanted.items()]
+    return ("## Changes\n- Files that `" + ORG + "/.github` keeps equal in every repository:\n" + "\n".join(lines)
+            + "\n\n## How to test\n- Open a pull request: the checks «Add to project», «Secret scan» and "
+              "«Playbook status» run.\n\n"
+              f"## Proof\n- [x] `python sync/sync.py --repo {repo}` in `{ORG}/.github` listed these files as "
+              "different from the shared state\n")
+
+
+def commit_on_base(repo, base, wanted):
+    """One commit on top of the default branch with the wanted changes; returns its sha."""
     head = gh([f"repos/{ORG}/{repo}/git/ref/heads/{base}"])["object"]["sha"]
     tree = gh([f"repos/{ORG}/{repo}/git/commits/{head}"])["tree"]["sha"]
-    entries = [{"path": p, "mode": "100644", "type": "blob", "content": c.decode("utf-8")} for p, c in wanted.items()]
+    entries = [{"path": p, "mode": "100644", "type": "blob",
+                **({"sha": None} if c is None else {"content": c.decode("utf-8")})} for p, c in wanted.items()]
     new_tree = gh([f"repos/{ORG}/{repo}/git/trees", "-X", "POST"], {"base_tree": tree, "tree": entries})["sha"]
-    commit = gh([f"repos/{ORG}/{repo}/git/commits", "-X", "POST"],
-                {"message": TITLE, "tree": new_tree, "parents": [head]})["sha"]
+    return gh([f"repos/{ORG}/{repo}/git/commits", "-X", "POST"],
+              {"message": TITLE, "tree": new_tree, "parents": [head]})["sha"]
+
+
+def point_branch(repo, sha):
+    """Points the sync branch at the commit, creating the branch when it does not exist."""
     try:
-        gh([f"repos/{ORG}/{repo}/git/refs", "-X", "POST"], {"ref": f"refs/heads/{BRANCH}", "sha": commit})
+        gh([f"repos/{ORG}/{repo}/git/refs", "-X", "POST"], {"ref": f"refs/heads/{BRANCH}", "sha": sha})
     except GhError:
-        # A branch left from an earlier run without an open pull request: point it at the new commit.
-        gh([f"repos/{ORG}/{repo}/git/refs/heads/{BRANCH}", "-X", "PATCH"], {"sha": commit, "force": True})
-    changes = "\n".join(f"- `{p}`" for p in wanted)
-    body = (f"## Changes\n- Files that `{ORG}/.github` keeps equal in every repository:\n"
-            + "\n".join(f"  {line}" for line in changes.splitlines())
-            + "\n\n## How to test\n- Open a pull request: the checks «Add to project», «Secret scan» and "
-              "«Playbook status» run, and the review request goes to the code owner.\n\n"
-              f"## Proof\n- [x] `python sync/sync.py --repo {repo}` in `{ORG}/.github` listed these files as "
-              "different from the shared copies\n")
-    pr = gh([f"repos/{ORG}/{repo}/pulls", "-X", "POST"], {"title": TITLE, "head": BRANCH, "base": base, "body": body})
-    return pr["html_url"]
+        gh([f"repos/{ORG}/{repo}/git/refs/heads/{BRANCH}", "-X", "PATCH"], {"sha": sha, "force": True})
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--apply", action="store_true", help="open the pull requests (default: dry run)")
+    parser.add_argument("--apply", action="store_true", help="open or update the pull requests (default: dry run)")
     parser.add_argument("--repo", action="append", help="only this repository; may repeat")
     args = parser.parse_args()
 
@@ -128,17 +141,23 @@ def main():
     for name in names:
         base = by_name[name]["default_branch"]
         try:
-            open_prs = gh([f"repos/{ORG}/{name}/pulls?state=open&head={ORG}:{BRANCH}"])
-            if open_prs:
-                print(f"{name}: pull request already open: {open_prs[0]['html_url']}")
-                continue
             wanted = differences(name, base)
+            open_prs = gh([f"repos/{ORG}/{name}/pulls?state=open&head={ORG}:{BRANCH}"])
             if not wanted:
-                print(f"{name}: equal")
+                note = f" (pull request still open: {open_prs[0]['html_url']})" if open_prs else ""
+                print(f"{name}: equal{note}")
                 continue
-            print(f"{name}: differs: {', '.join(wanted)}")
-            if args.apply:
-                print(f"{name}: opened {open_pr(name, base, wanted)}")
+            print(f"{name}: differs: {describe(wanted)}")
+            if not args.apply:
+                continue
+            point_branch(name, commit_on_base(name, base, wanted))
+            update = {"title": TITLE, "body": body_for(name, wanted)}
+            if open_prs:
+                pr = gh([f"repos/{ORG}/{name}/pulls/{open_prs[0]['number']}", "-X", "PATCH"], update)
+                print(f"{name}: updated {pr['html_url']}")
+            else:
+                pr = gh([f"repos/{ORG}/{name}/pulls", "-X", "POST"], {**update, "head": BRANCH, "base": base})
+                print(f"{name}: opened {pr['html_url']}")
         except GhError as e:
             failed = True
             print(f"{name}: FAIL: {e}")
