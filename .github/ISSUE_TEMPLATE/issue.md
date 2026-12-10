@@ -21,7 +21,7 @@ about: A change, with how to tell it is done
   Recommendation: <!-- … -->
 
 ## Decisions
-* D1: <!-- Optional: decision --> (owner, YYYY-MM-DD)
+* D1: <!-- Optional: decision -->
 
 ## Done when
 - <!-- A command that passes or fails, e.g. the test command of AGENTS.md -->
