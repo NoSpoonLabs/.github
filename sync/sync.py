@@ -29,13 +29,7 @@ FILES = {
 }
 
 # Paths no repository holds. CODEOWNERS requests a review, and with it sends an email, for every pull request.
-# The three workflows are the former callers, replaced by pr-checks.yml: drop them here once every repository is synced.
-REMOVE = {
-    ".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS",
-    ".github/workflows/add-to-project.yml",
-    ".github/workflows/secret-scan.yml",
-    ".github/workflows/playbook-status.yml",
-}
+REMOVE = {".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"}
 
 # Repositories the sync never touches: this one holds the reusable workflow at the same path.
 EXCLUDE = {".github"}
