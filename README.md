@@ -23,8 +23,8 @@ them to a project.
 `sync/sync.py` compares every other repository of the organisation with the shared copies here and opens one pull
 request per repository that differs: the workflow in `sync/workflows/`, which calls the reusable workflow above.
 `REMOVE` in the script names the paths no repository holds (CODEOWNERS: no review request and email for every
-pull request; the three former callers). While a pull request of the sync is open, the next run adds a commit to its
-branch; other commits there stay.
+pull request). While a pull request of the sync is open, the next run adds a commit to its branch; other commits
+there stay.
 
 ```
 python sync/sync.py           # dry run: list what differs
