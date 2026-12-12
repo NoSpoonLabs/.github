@@ -1,6 +1,6 @@
 # .github
 
-Shared files of the organisation's repositories: the issue and pull request templates and reusable workflows.
+Shared files of the organisation's repositories: the issue and pull request templates and the reusable workflow.
 
 ## Reusable workflow
 

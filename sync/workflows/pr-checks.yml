@@ -8,6 +8,4 @@ on:
 
 jobs:
   checks:
-    # A draft pull request starts no job; the checks run once it is ready for review.
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     uses: NoSpoonLabs/.github/.github/workflows/pr-checks.yml@main

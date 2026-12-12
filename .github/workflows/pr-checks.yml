@@ -23,7 +23,7 @@ jobs:
     # The single-CPU runner costs a third of the standard one and is enough for these steps.
     runs-on: ubuntu-slim
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    # On the job, not on the workflow: it then also holds when another repository calls this workflow.
+    # On the job: one place that holds for this repository's own pull requests and for every caller.
     concurrency:
       group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: true

@@ -29,8 +29,7 @@ FILES = {
 }
 
 # Paths no repository holds. CODEOWNERS requests a review, and with it sends an email, for every pull request.
-# The three workflows are the former callers: one job per check cost one billed minute each, and the search
-# `is:pr is:open org:NoSpoonLabs` lists the open pull requests without a project.
+# The three workflows are the former callers, replaced by pr-checks.yml: drop them here once every repository is synced.
 REMOVE = {
     ".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS",
     ".github/workflows/add-to-project.yml",
@@ -38,7 +37,7 @@ REMOVE = {
     ".github/workflows/playbook-status.yml",
 }
 
-# Repositories the sync never touches: this one holds the reusable workflows at the same paths.
+# Repositories the sync never touches: this one holds the reusable workflow at the same path.
 EXCLUDE = {".github"}
 
 
