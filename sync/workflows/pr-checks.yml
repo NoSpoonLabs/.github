@@ -1,0 +1,13 @@
+# Every check of a pull request in one job (secret scan, Playbook status): the shared workflow of NoSpoonLabs/.github.
+name: PR checks
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+  workflow_dispatch:
+
+jobs:
+  checks:
+    # A draft pull request starts no job; the checks run once it is ready for review.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    uses: NoSpoonLabs/.github/.github/workflows/pr-checks.yml@main

@@ -1,6 +1,6 @@
 """Keeps the shared files of every repository in the organisation equal to the copies in this repository.
 
-Shared files: the three workflows that call the reusable workflows of this repository (from `sync/workflows/`).
+Shared files: the workflow that calls the reusable workflow of this repository (from `sync/workflows/`).
 Removed files: paths no repository may hold (`REMOVE`). Without `--apply` it only lists the repositories that differ.
 With `--apply` it opens one pull request per such repository, from the branch `org-file-sync`; while that pull request
 is open, it compares the branch instead and adds a commit there, so other commits on the branch stay.
@@ -25,18 +25,17 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Source in this repository -> path in every other repository.
 FILES = {
-    "sync/workflows/add-to-project.yml": ".github/workflows/add-to-project.yml",
-    "sync/workflows/secret-scan.yml": ".github/workflows/secret-scan.yml",
-    "sync/workflows/playbook-status.yml": ".github/workflows/playbook-status.yml",
+    "sync/workflows/pr-checks.yml": ".github/workflows/pr-checks.yml",
 }
 
 # Paths no repository holds. CODEOWNERS requests a review, and with it sends an email, for every pull request.
-REMOVE = {".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"}
-
-# Paths a repository keeps on its own. HomeAssistant-Water-Reminder runs its secret scan inline (it also scans
-# pushes to main) under the check name its ruleset requires, so a second, shared scan would only duplicate it.
-SKIP = {
-    "HomeAssistant-Water-Reminder": {".github/workflows/secret-scan.yml"},
+# The three workflows are the former callers: one job per check cost one billed minute each, and the search
+# `is:pr is:open org:NoSpoonLabs` lists the open pull requests without a project.
+REMOVE = {
+    ".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS",
+    ".github/workflows/add-to-project.yml",
+    ".github/workflows/secret-scan.yml",
+    ".github/workflows/playbook-status.yml",
 }
 
 # Repositories the sync never touches: this one holds the reusable workflows at the same paths.
@@ -79,8 +78,6 @@ def differences(repo, ref):
     """Target paths that differ: path -> wanted content, or None for a path to remove."""
     wanted = {}
     for source, target in FILES.items():
-        if target in SKIP.get(repo, set()):
-            continue
         content = local(source)
         if remote(repo, target, ref) != content:
             wanted[target] = content
@@ -97,8 +94,8 @@ def describe(wanted):
 def body_for(repo, wanted):
     lines = [f"  - Removes `{p}`" if c is None else f"  - Adds or updates `{p}`" for p, c in wanted.items()]
     return ("## Changes\n- Files that `" + ORG + "/.github` keeps equal in every repository:\n" + "\n".join(lines)
-            + "\n\n## How to test\n- Open a pull request: the checks «Add to project», «Secret scan» and "
-              "«Playbook status» run.\n\n"
+            + "\n\n## How to test\n- Open a draft pull request: no job starts. Mark it ready for review: the one "
+              "check «PR checks» runs.\n\n"
               f"## Proof\n- [x] `python sync/sync.py --repo {repo}` in `{ORG}/.github` listed these files as "
               "different from the shared state\n")
 

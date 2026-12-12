@@ -1,20 +1,32 @@
-# Reusable: gitleaks and a check for absolute local paths. Pull request: its commits and added lines.
+# Reusable: every check of a pull request in one job, because GitHub bills each job as at least one full minute.
+# Secret scan: gitleaks and a check for absolute local paths, on the commits and added lines of the pull request.
+# Playbook status: fails while the branch holds a Playbook status file.
+#
+# A draft pull request starts no job: a skipped job costs nothing, and the status file is correctly present
+# while the work is in progress. The checks run once the pull request is ready for review.
 # Manual run: the full history and every line of the branch.
-name: Secret scan
+name: PR checks
 
 on:
   workflow_call:
   # The pull requests and manual runs of this repository itself.
   pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  scan:
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+  checks:
+    name: PR checks
+    # The single-CPU runner costs a third of the standard one and is enough for these steps.
+    runs-on: ubuntu-slim
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    # On the job, not on the workflow: it then also holds when another repository calls this workflow.
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
     env:
       BASE: ${{ github.event.pull_request.base.sha }}
       HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -22,6 +34,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Commit range
         run: |
@@ -58,5 +71,16 @@ jobs:
           if [ -n "$found" ]; then
             echo "$found"
             echo "FAIL: absolute local path added, see «file:line: text» above; write example paths as /…/"
+            exit 1
+          fi
+
+      - name: No Playbook status file
+        # Also after a failed scan, so one run reports both results.
+        if: ${{ !cancelled() }}
+        run: |
+          files=$(git ls-files .playbook/status)
+          if [ -n "$files" ]; then
+            echo "$files"
+            echo "::error::Playbook status file found: run playbook.py finish at OPEN: 0 and commit the removal; it must not reach main"
             exit 1
           fi
